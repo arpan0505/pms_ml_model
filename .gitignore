@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.env
+
+# ML Outputs (Local only, don't push)
+models/*.joblib
+plots/*.png
+results_*.csv
+comparison_*.csv
+output_with_*.csv
+
+# Data
+*.csv
+!output_pci_filtered.csv  # Optional: keep if you want the sample data on GitHub
