@@ -1,3 +1,4 @@
+# Core ML
 pandas
 numpy
 scikit-learn
@@ -5,3 +6,9 @@ xgboost
 joblib
 matplotlib
 seaborn
+
+# Web service
+fastapi
+uvicorn[standard]
+python-multipart
+openpyxl
