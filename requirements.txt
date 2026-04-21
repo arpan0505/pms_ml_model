@@ -12,3 +12,4 @@ fastapi
 uvicorn[standard]
 python-multipart
 openpyxl
+psycopg2-binary

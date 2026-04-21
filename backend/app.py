@@ -23,6 +23,7 @@ from fastapi import FastAPI, File, UploadFile, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 # ── Logging setup ─────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -33,14 +34,18 @@ logging.basicConfig(
 log = logging.getLogger("pms")
 
 # ── Path setup so `src` package is importable ─────────────────────────────────
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 
 from src.config import (
     REG_MODEL_PATH, CLF_MODEL_PATH, LABEL_ENCODER_PATH,
-    PCI_TARGET,
+    CRACK_SEALING_MODEL_PATH, CRACK_SEALING_LE_PATH,
+    RENEWAL_MODEL_PATH, RENEWAL_LE_PATH,
+    OVERLAY_MODEL_PATH, OVERLAY_LE_PATH,
+    PCI_TARGET, CSV_PATH
 )
 from src.data_loader import map_columns, engineer_features
+from src.db import search_roads, fetch_road_data, test_connection as test_db_connection
 
 # ── FastAPI app ───────────────────────────────────────────────────────────────
 app = FastAPI(
@@ -68,7 +73,7 @@ async def log_requests(request: Request, call_next):
     return response
 
 # ── Static files (frontend) ───────────────────────────────────────────────────
-STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend")
 os.makedirs(STATIC_DIR, exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -88,6 +93,16 @@ def _load_models():
 
         log.info("  Loading label encoder   : %s", LABEL_ENCODER_PATH)
         _models["le"]  = joblib.load(LABEL_ENCODER_PATH)
+
+        if os.path.exists(CRACK_SEALING_MODEL_PATH):
+            _models["crack_clf"] = joblib.load(CRACK_SEALING_MODEL_PATH)
+            _models["crack_le"] = joblib.load(CRACK_SEALING_LE_PATH)
+        if os.path.exists(RENEWAL_MODEL_PATH):
+            _models["renewal_clf"] = joblib.load(RENEWAL_MODEL_PATH)
+            _models["renewal_le"] = joblib.load(RENEWAL_LE_PATH)
+        if os.path.exists(OVERLAY_MODEL_PATH):
+            _models["overlay_clf"] = joblib.load(OVERLAY_MODEL_PATH)
+            _models["overlay_le"] = joblib.load(OVERLAY_LE_PATH)
 
         _models["ok"]  = True
         elapsed = (time.perf_counter() - t0) * 1000
@@ -135,12 +150,18 @@ _EXPLICIT_RENAMES = {
     # distress — rpcdsi_rav_scal_area → (strip rpcdsi_) → rav_scal_area → ravelling_area
     "rav_scal_area":        "ravelling_area",
     "rav_scal_severity":    "ravelling_severity",
+    # DB specific mappings for pms_pvmnt_cndn
+    "cracking_area":        "crack_area",
+    "ravelling_scalling_area": "ravelling_area",
+    "ravelling_scalling_area_2": "scaling_area", # fallback
+    "avg_iri":              "iri",
     # rpcdsi_edge_break_area → edge_break_area → edge_break_length
     "edge_break_area":      "edge_break_length",
     # drainage — rpcdsi_drainage_cnd → drainage_cnd → drainage_length_left
     "drainage_cnd":         "drainage_length_left",
     # pavement type (not prefixed, rename directly)
     "lkp_pvmnt_type":       "cway_type",
+    "pavement_type":        "cway_type",
     "lkp_chainage_inf_type": "cway_type",
 }
 
@@ -179,9 +200,18 @@ def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
 
     # Step 2 — explicit renames (only if target col not already present)
     for src, dst in _EXPLICIT_RENAMES.items():
-        if src in df.columns and dst not in df.columns:
-            df = df.rename(columns={src: dst})
-            log.info("    Column rename: '%s' -> '%s'", src, dst)
+        if src in df.columns and (dst not in df.columns or pd.isna(df[dst]).all()):
+            df[dst] = df[src]
+            log.info("    Column map: '%s' -> '%s'", src, dst)
+
+    # Special case for combined database columns
+    if "ravelling_scalling_area" in df.columns:
+        # Both ravelling and scaling area usually use this combined DB field
+        if "ravelling_area" not in df.columns or pd.isna(df["ravelling_area"]).all():
+            df["ravelling_area"] = df["ravelling_scalling_area"]
+        if "scaling_area" not in df.columns or pd.isna(df["scaling_area"]).all():
+            df["scaling_area"] = df["ravelling_scalling_area"]
+        log.info("    Mapped ravelling_scalling_area -> ravelling_area & scaling_area")
 
     # Step 3 — mirror drainage if only one side present
     if "drainage_length_left" in df.columns and "drainage_length_right" not in df.columns:
@@ -233,16 +263,7 @@ def fill_missing_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def read_file_to_df(upload: UploadFile) -> pd.DataFrame:
-    content = upload.file.read()
-    name = upload.filename.lower()
-    log.info("  Parsing file: '%s'  (%.1f KB)", upload.filename, len(content) / 1024)
-    if name.endswith(".csv"):
-        return pd.read_csv(io.BytesIO(content))
-    elif name.endswith((".xlsx", ".xls")):
-        return pd.read_excel(io.BytesIO(content))
-    else:
-        raise ValueError("Unsupported file type. Please upload a .csv or .xlsx file.")
+# Removed read_file_to_df
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -250,6 +271,27 @@ def read_file_to_df(upload: UploadFile) -> pd.DataFrame:
 @app.get("/", include_in_schema=False)
 def root():
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+class UniversalSearchQuery(BaseModel):
+    query: str
+
+@app.post("/universalsearch/universal_search/")
+async def universal_search(payload: UniversalSearchQuery):
+    """
+    Search endpoint that accepts a query (e.g., district name, road code,
+    road name) and returns matching roads from the PostgreSQL database.
+    """
+    q = payload.query.strip()
+    if len(q) < 2:
+        return []
+
+    try:
+        results = search_roads(q, limit=20)
+        log.info("Universal search for '%s' returned %d results", q, len(results))
+        return results
+    except Exception as exc:
+        log.error("Universal search error: %s", exc)
+        raise HTTPException(500, detail=f"Search failed: {str(exc)}")
 
 
 @app.get("/api/status")
@@ -263,37 +305,40 @@ def api_status():
     )
 
 
-@app.post("/api/predict")
-async def predict(file: UploadFile = File(...)):
+@app.get("/api/predict")
+async def predict(road_code: str):
     """
-    Accepts a `.csv` or `.xlsx` road-survey file.
-    Returns PCI scores, condition labels, and treatment recommendations
-    for every section in the file.
+    Accepts a `road_code`.
+    Fetches the data from PostgreSQL database, runs predictions.
+    Returns PCI scores, condition labels, and treatment recommendations.
     """
     if not _models.get("ok"):
         log.error("Prediction requested but models are not loaded.")
         raise HTTPException(503, detail=f"Models not loaded: {_models.get('error')}")
 
     t_total = time.perf_counter()
-    log.info("Prediction request received — file: '%s'", file.filename)
+    log.info("Prediction request received — road_code: '%s'", road_code)
 
-    # ── 1. Parse uploaded file ────────────────────────────────────────────
+    # ── 1. Fetch data from PostgreSQL database ───────────────────────────────────────
     try:
         t0 = time.perf_counter()
-        df_raw = read_file_to_df(file)
-        log.info("  File parsed: %d rows x %d columns  (%.0f ms)",
+        df_raw = fetch_road_data(road_code)
+
+        if df_raw.empty:
+            log.warning("Road code '%s' not found in database.", road_code)
+            raise HTTPException(404, detail=f"No data found for road_code '{road_code}' in the database.")
+
+        log.info("  Data fetched from DB: %d rows x %d columns  (%.0f ms)",
                  len(df_raw), len(df_raw.columns), (time.perf_counter() - t0) * 1000)
-        log.info("  Columns detected: %s", list(df_raw.columns))
-    except ValueError as exc:
-        log.warning("File parse error: %s", exc)
-        raise HTTPException(400, detail=str(exc))
+    except HTTPException:
+        raise
     except Exception as exc:
-        log.error("Unexpected file parse error: %s", exc)
-        raise HTTPException(400, detail="Failed to parse the uploaded file.")
+        log.error("Database fetch error: %s", exc)
+        raise HTTPException(400, detail=f"Failed to fetch data from database: {str(exc)}")
 
     if df_raw.empty:
-        log.warning("Uploaded file has no data rows.")
-        raise HTTPException(400, detail="The uploaded file contains no data rows.")
+        log.warning("No data found for prediction.")
+        raise HTTPException(404, detail="No data found for prediction.")
 
     # ── 2. Pre-process ────────────────────────────────────────────────────
     try:
@@ -326,16 +371,27 @@ async def predict(file: UploadFile = File(...)):
                         "satisfactory", "good", "excellent"],
             ).astype(str)
 
-        # ── 4. Treatment Classification ───────────────────────────────────
         log.info("  Running treatment classifier...")
         t0 = time.perf_counter()
         y_enc   = _models["clf"].predict(df)
-        y_proba = _models["clf"].predict_proba(df)
         df["predicted_treatment"]   = _models["le"].inverse_transform(y_enc)
-        df["prediction_confidence"] = (y_proba.max(axis=1) * 100).round(1)
-        log.info("  Classification done  (%.0f ms) — avg confidence=%.1f%%",
-                 (time.perf_counter() - t0) * 1000,
-                 df["prediction_confidence"].mean())
+        # ── 4a. Programmatic Sub-Treatment Fallbacks ──────────────────────────────
+        pt_clean = df["predicted_treatment"].astype(str).str.strip()
+        
+        df["predicted_crack_sealing"] = np.where(
+            pt_clean.isin(["PREVENTIVE MAINTENANCE", "ROUTINE MAINTENANCE", "WIDENING"]),
+            "SLURRY SEAL", None
+        )
+        df["predicted_renewal"] = np.where(
+            pt_clean == "RENEWAL_MINOR REHABILITATION",
+            "20 MM PC+6MM SEAL COAT", None
+        )
+        df["predicted_overlay"] = np.where(
+            pt_clean == "STRUCTURAL OVERLAY",
+            "50MM BM+20MM PC", None
+        )
+        
+        log.info("  Classification & rule fallbacks done  (%.0f ms)", (time.perf_counter() - t0) * 1000)
 
     except Exception as exc:
         log.error("Prediction pipeline error: %s", exc)
@@ -347,6 +403,7 @@ async def predict(file: UploadFile = File(...)):
     CARRY_COLS = [
         "st_ch", "ed_ch", "road_name", "section_id", "road_id",
         "district", "district_name", "cway_type", "lane", "shoulder_condition",
+        "cway_width",
     ]
 
     records = []
@@ -360,19 +417,19 @@ async def predict(file: UploadFile = File(...)):
             "pci_condition":       label,
             "pci_color":           color,
             "predicted_treatment": str(df.at[i, "predicted_treatment"]),
-            "confidence":          float(df.at[i, "prediction_confidence"]),
+            "predicted_crack_sealing": None if pd.isna(df.at[i, "predicted_crack_sealing"]) else str(df.at[i, "predicted_crack_sealing"]),
+            "predicted_renewal": None if pd.isna(df.at[i, "predicted_renewal"]) else str(df.at[i, "predicted_renewal"]),
+            "predicted_overlay": None if pd.isna(df.at[i, "predicted_overlay"]) else str(df.at[i, "predicted_overlay"])
         }
 
         for col in CARRY_COLS:
             if col in df_raw.columns:
-                # Found in original CSV
                 val = df_raw.at[i, col]
             elif col in df.columns:
-                # Found after normalisation (e.g. st_ch from rsci_from_chainage)
                 val = df.at[i, col]
             else:
                 val = None
-            rec[col] = None if (val is None or (isinstance(val, float) and pd.isna(val))) else val
+            rec[col] = None if pd.isna(val) else val
 
         if PCI_TARGET in df_raw.columns:
             raw_val = df_raw.at[i, PCI_TARGET]
@@ -411,9 +468,10 @@ async def predict(file: UploadFile = File(...)):
     # ── 7. CSV export payload ─────────────────────────────────────────────
     export_df = df_raw.copy()
     export_df["Predicted_PCI"]       = [r["predicted_pci"]       for r in records]
-    export_df["PCI_Condition"]        = [r["pci_condition"]        for r in records]
     export_df["Predicted_Treatment"]  = [r["predicted_treatment"]  for r in records]
-    export_df["Confidence_Pct"]       = [r["confidence"]           for r in records]
+    export_df["Predicted_Crack_Sealing"] = [r["predicted_crack_sealing"] for r in records]
+    export_df["Predicted_Renewal"]   = [r["predicted_renewal"] for r in records]
+    export_df["Predicted_Overlay"]   = [r["predicted_overlay"] for r in records]
     export_csv = export_df.to_csv(index=False)
 
     total_ms = (time.perf_counter() - t_total) * 1000
@@ -433,8 +491,8 @@ if __name__ == "__main__":
     import uvicorn
     print("=" * 60)
     print("  PMS ML Model -- FastAPI Web Service")
-    print("  Open  http://localhost:5050  in your browser")
-    print("  Docs  http://localhost:5050/docs")
+    print("  Open  http://localhost:5055  in your browser")
+    print("  Docs  http://localhost:5055/docs")
     print("=" * 60)
-    uvicorn.run("app:app", host="0.0.0.0", port=5050, reload=True,
+    uvicorn.run("app:app", host="0.0.0.0", port=5055, reload=True,
                 app_dir=os.path.dirname(os.path.abspath(__file__)))

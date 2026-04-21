@@ -13,14 +13,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 if __name__ == "__main__":
     print("=" * 60)
     print("  PMS ML Model — Pavement Condition Predictor")
-    print("  Web UI  -> http://localhost:5050")
-    print("  API     -> http://localhost:5050/api/predict")
-    print("  Docs    -> http://localhost:5050/docs")
+    print("  Web UI  -> http://localhost:5055")
+    print("  API     -> http://localhost:5055/api/predict")
+    print("  Docs    -> http://localhost:5055/docs")
     print("=" * 60)
     uvicorn.run(
-        "webapp.app:app",
+        "backend.app:app",
         host="0.0.0.0",
-        port=5050,
+        port=5055,
         reload=False,
         log_level="info",
     )

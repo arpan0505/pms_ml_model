@@ -7,13 +7,8 @@ const API_BASE = '';  // same origin
 // ── DOM refs ──────────────────────────────────────────────────────────────────
 const statusPill       = document.getElementById('statusPill');
 const statusText       = document.getElementById('statusText');
-const dropZone         = document.getElementById('dropZone');
-const fileInput        = document.getElementById('fileInput');
-const browseBtn        = document.getElementById('browseBtn');
-const fileInfo         = document.getElementById('fileInfo');
-const fileName         = document.getElementById('fileName');
-const fileSize         = document.getElementById('fileSize');
-const removeFile       = document.getElementById('removeFile');
+const roadCodeInput    = document.getElementById('roadCodeInput');
+const suggestionsBox   = document.getElementById('suggestionsBox');
 const predictBtn       = document.getElementById('predictBtn');
 const predictBtnLabel  = document.getElementById('predictBtnLabel');
 const progressOverlay  = document.getElementById('progressOverlay');
@@ -25,14 +20,12 @@ const newUploadBtn     = document.getElementById('newUploadBtn');
 const exportBtn        = document.getElementById('exportBtn');
 const resultsMeta      = document.getElementById('resultsMeta');
 const kpiGrid          = document.getElementById('kpiGrid');
-const donutWrap        = document.getElementById('donutWrap');
-const donutLegend      = document.getElementById('donutLegend');
 const barChartWrap     = document.getElementById('barChartWrap');
 const histogramWrap    = document.getElementById('histogramWrap');
 const tableHead        = document.getElementById('tableHead');
 const tableBody        = document.getElementById('tableBody');
 const tableSearch      = document.getElementById('tableSearch');
-const conditionFilter  = document.getElementById('conditionFilter');
+const treatmentFilter  = document.getElementById('treatmentFilter');
 const tableCount       = document.getElementById('tableCount');
 const pagination       = document.getElementById('pagination');
 const toastContainer   = document.getElementById('toastContainer');
@@ -46,8 +39,7 @@ let currentPage    = 1;
 const PAGE_SIZE    = 20;
 let sortCol        = '';
 let sortDir        = 'asc';
-let donutCanvas    = null;
-let donutCtx       = null;
+
 
 // ── Status check ──────────────────────────────────────────────────────────────
 async function checkStatus() {
@@ -67,51 +59,78 @@ async function checkStatus() {
 }
 checkStatus();
 
-// ── File handling ─────────────────────────────────────────────────────────────
-browseBtn.addEventListener('click', () => fileInput.click());
-dropZone.addEventListener('click', e => { if (e.target === dropZone) fileInput.click(); });
+// ── Autocomplete / Universal Search ─────────────────────────────────────────────
+let searchTimeout = null;
 
-fileInput.addEventListener('change', () => {
-  if (fileInput.files[0]) setFile(fileInput.files[0]);
-});
-
-dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
-dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
-dropZone.addEventListener('drop', e => {
-  e.preventDefault(); dropZone.classList.remove('drag-over');
-  if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
-});
-
-function setFile(f) {
-  const allowed = ['.csv', '.xlsx', '.xls'];
-  const ext = '.' + f.name.split('.').pop().toLowerCase();
-  if (!allowed.includes(ext)) {
-    showToast('Unsupported file type. Please use .csv or .xlsx', 'error');
+roadCodeInput.addEventListener('input', (e) => {
+  const q = e.target.value.trim();
+  if (q.length < 2) {
+    suggestionsBox.style.display = 'none';
     return;
   }
-  selectedFile = f;
-  fileName.textContent = f.name;
-  fileSize.textContent = formatBytes(f.size);
-  fileInfo.classList.remove('hidden');
-}
-
-removeFile.addEventListener('click', () => {
-  selectedFile = null;
-  fileInput.value = '';
-  fileInfo.classList.add('hidden');
+  
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/universalsearch/universal_search/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: q })
+      });
+      const data = await res.json();
+      
+      if (data && data.length > 0) {
+        suggestionsBox.innerHTML = '';
+        data.forEach((item, index) => {
+          const div = document.createElement('div');
+          div.className = 'suggestion-item';
+          div.style.padding = '12px 18px';
+          div.style.cursor = 'pointer';
+          div.style.borderBottom = '1px solid var(--border2)';
+          div.style.transition = 'background 0.2s';
+          div.style.animationDelay = `${index * 0.06}s`;
+          
+          div.innerHTML = `<strong style="color:var(--text);">${item.jrdcn_name}</strong> - 
+                           <span style="color:var(--primary2); font-family: monospace;">${item.road_code}</span>
+                           <div style="font-size: 0.8rem; color: var(--text3); margin-top: 2px;">
+                              ${item.road_name} (${item.lkp_road_category})
+                           </div>`;
+                           
+          div.addEventListener('click', () => {
+            roadCodeInput.value = item.road_code;
+            suggestionsBox.style.display = 'none';
+            // Optionally auto-run prediction:
+            // runPrediction();
+          });
+          div.addEventListener('mouseenter', () => div.style.background = 'rgba(99,102,241,0.1)');
+          div.addEventListener('mouseleave', () => div.style.background = 'transparent');
+          suggestionsBox.appendChild(div);
+        });
+        suggestionsBox.style.display = 'block';
+      } else {
+        suggestionsBox.style.display = 'none';
+      }
+    } catch (err) {
+      console.error("Universal search error:", err);
+      suggestionsBox.style.display = 'none';
+    }
+  }, 300); // 300ms debounce
 });
 
-function formatBytes(b) {
-  if (b < 1024) return b + ' B';
-  if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
-  return (b / 1048576).toFixed(1) + ' MB';
-}
+document.addEventListener('click', (e) => {
+  if (!suggestionsBox.contains(e.target) && e.target !== roadCodeInput) {
+    suggestionsBox.style.display = 'none';
+  }
+});
+
+// -- No file handling --
 
 // ── Prediction ────────────────────────────────────────────────────────────────
 predictBtn.addEventListener('click', runPrediction);
 
 async function runPrediction() {
-  if (!selectedFile) { showToast('Please select a file first.', 'error'); return; }
+  const roadCode = roadCodeInput.value.trim();
+  if (!roadCode) { showToast('Please enter a road code.', 'error'); return; }
 
   predictBtn.disabled = true;
   predictBtnLabel.textContent = 'Running…';
@@ -120,11 +139,8 @@ async function runPrediction() {
   progressOverlay.classList.remove('hidden');
   animateProgress();
 
-  const form = new FormData();
-  form.append('file', selectedFile);
-
   try {
-    const res = await fetch(`${API_BASE}/api/predict`, { method: 'POST', body: form });
+    const res = await fetch(`${API_BASE}/api/predict?road_code=${encodeURIComponent(roadCode)}`, { method: 'GET' });
     const data = await res.json();
 
     if (!res.ok || !data.success) {
@@ -168,13 +184,11 @@ function animateProgress() {
   }, 600);
 }
 
-// ── New upload ────────────────────────────────────────────────────────────────
+// ── New search ────────────────────────────────────────────────────────────────
 newUploadBtn.addEventListener('click', () => {
   resultsSection.classList.add('hidden');
   uploadSection.classList.remove('hidden');
-  selectedFile = null;
-  fileInput.value = '';
-  fileInfo.classList.add('hidden');
+  roadCodeInput.value = '';
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
@@ -204,9 +218,14 @@ function renderResults(data) {
   renderKPIs(summary);
 
   // Charts
-  renderDonut(summary.condition_counts);
   renderBarChart(summary.treatment_counts);
   renderHistogram(records);
+
+  // Populate treatment filter
+  treatmentFilter.innerHTML = '<option value="">All Treatments</option>';
+  Object.keys(summary.treatment_counts).sort().forEach(t => {
+    treatmentFilter.innerHTML += `<option value="${t}">${t}</option>`;
+  });
 
   // Table
   filteredRecords = [...allRecords];
@@ -247,57 +266,6 @@ function pciGrad(v) {
   return 'linear-gradient(135deg,#f87171,#dc2626)';
 }
 
-// ── Donut Chart (pure canvas) ─────────────────────────────────────────────────
-function renderDonut(counts) {
-  donutWrap.innerHTML = '<canvas id="donutCanvas" width="180" height="180"></canvas>';
-  donutLegend.innerHTML = '';
-
-  const canvas = document.getElementById('donutCanvas');
-  const ctx    = canvas.getContext('2d');
-  const cx = 90, cy = 90, r = 72, inner = 48;
-
-  const total = Object.values(counts).reduce((a,b) => a+b, 0) || 1;
-  const ordered = CONDITION_ORDER.filter(k => counts[k]).map(k => ({ label: k, val: counts[k] }));
-
-  let angle = -Math.PI / 2;
-  for (const item of ordered) {
-    const slice = (item.val / total) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, r, angle, angle + slice);
-    ctx.closePath();
-    ctx.fillStyle = CONDITION_COLOR[item.label] || '#6366f1';
-    ctx.fill();
-    angle += slice;
-  }
-
-  // Donut hole
-  ctx.beginPath();
-  ctx.arc(cx, cy, inner, 0, Math.PI * 2);
-  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim() || '#19202f';
-  ctx.fill();
-
-  // Centre text
-  ctx.fillStyle = '#e8eaf6';
-  ctx.font = 'bold 22px Inter';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(total, cx, cy - 8);
-  ctx.fillStyle = '#64748b';
-  ctx.font = '11px Inter';
-  ctx.fillText('sections', cx, cy + 10);
-
-  // Legend
-  for (const item of ordered) {
-    const pct = ((item.val / total) * 100).toFixed(1);
-    donutLegend.innerHTML += `
-      <div class="donut-item">
-        <div class="donut-swatch" style="background:${CONDITION_COLOR[item.label]}"></div>
-        <span>${item.label}</span>
-        <span class="donut-pct">${pct}%</span>
-      </div>`;
-  }
-}
 
 // ── Bar Chart ─────────────────────────────────────────────────────────────────
 function renderBarChart(counts) {
@@ -344,9 +312,12 @@ const TABLE_COLS = [
   { key: 'st_ch',               label: 'Start Ch.',   align: 'right' },
   { key: 'ed_ch',               label: 'End Ch.',     align: 'right' },
   { key: 'predicted_pci',       label: 'Pred. PCI',   align: 'right' },
-  { key: 'pci_condition',       label: 'Condition',   align: 'left'  },
   { key: 'predicted_treatment', label: 'Treatment',   align: 'left'  },
-  { key: 'confidence',          label: 'Confidence',  align: 'left'  },
+  { key: 'cway_width',          label: 'Width',       align: 'left'  },
+  { key: 'cway_type',           label: 'CWay Type',   align: 'left'  },
+  { key: 'predicted_crack_sealing', label: 'Crack Sealing', align: 'left' },
+  { key: 'predicted_renewal',       label: 'Renewal/Rehab', align: 'left' },
+  { key: 'predicted_overlay',       label: 'Overlay',       align: 'left' },
 ];
 
 function renderTable() {
@@ -382,25 +353,18 @@ function renderTable() {
     return `<tr>
       ${TABLE_COLS.map(c => {
         const v = r[c.key];
-        if (c.key === 'pci_condition') {
-          return `<td><span class="condition-badge" style="${condStyle}">
-            <span class="condition-dot" style="background:${r.pci_color}"></span>${v ?? '—'}
-          </span></td>`;
-        }
         if (c.key === 'predicted_pci') {
           return `<td class="pci-cell" style="color:${r.pci_color}">${v ?? '—'}</td>`;
         }
         if (c.key === 'actual_pci') {
           return `<td class="pci-cell" style="color:#94a3b8">${v != null ? v : '—'}</td>`;
         }
-        if (c.key === 'confidence') {
-          const pct = v ?? 0;
-          return `<td><div class="confidence-bar">
-            <div class="conf-track"><div class="conf-fill" style="width:${pct}%"></div></div>
-            <span class="conf-val">${pct.toFixed(1)}%</span>
-          </div></td>`;
+        
+        // Handle NA logic for missing items
+        if (v == null || v === '' || v === 'NaN' || Number.isNaN(v)) {
+            return `<td><span style="color:var(--text3);font-size:0.85em;">NA</span></td>`;
         }
-        return `<td>${v != null ? v : '—'}</td>`;
+        return `<td>${v}</td>`;
       }).join('')}
     </tr>`;
   }).join('');
@@ -438,17 +402,17 @@ function visiblePages(cur, total) {
 // ── Filter & Search ───────────────────────────────────────────────────────────
 function applyFilters() {
   const q  = tableSearch.value.toLowerCase();
-  const cf = conditionFilter.value;
+  const tf = treatmentFilter.value;
   filteredRecords = allRecords.filter(r => {
     const matchQ  = !q || Object.values(r).some(v => String(v).toLowerCase().includes(q));
-    const matchCF = !cf || r.pci_condition === cf;
-    return matchQ && matchCF;
+    const matchTF = !tf || r.predicted_treatment === tf;
+    return matchQ && matchTF;
   });
   currentPage = 1;
   renderTable();
 }
 tableSearch.addEventListener('input', applyFilters);
-conditionFilter.addEventListener('change', applyFilters);
+treatmentFilter.addEventListener('change', applyFilters);
 
 // ── Toast ─────────────────────────────────────────────────────────────────────
 function showToast(msg, type = 'info') {

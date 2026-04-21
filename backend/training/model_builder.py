@@ -1,7 +1,7 @@
 from sklearn.pipeline import Pipeline
 from xgboost import XGBClassifier, XGBRegressor
-from .preprocessing import build_preprocessor
-from .config import RANDOM_STATE
+from preprocessing import build_preprocessor
+from src.config import RANDOM_STATE
 
 def build_regression_pipeline(use_gpu: bool = True, early_stopping_rounds: int = None) -> Pipeline:
     preprocessor = build_preprocessor(task="regression")
@@ -37,6 +37,11 @@ def build_classification_pipeline(use_gpu: bool = True, n_classes: int = 7, earl
         tree_method="hist",
         random_state=RANDOM_STATE,
     )
+    if n_classes <= 2:
+        xgb_kwargs["objective"] = "binary:logistic"
+        xgb_kwargs["eval_metric"] = "logloss"
+        del xgb_kwargs["num_class"]
+
     if early_stopping_rounds:
         xgb_kwargs["early_stopping_rounds"] = early_stopping_rounds
     if use_gpu:

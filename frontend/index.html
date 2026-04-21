@@ -39,32 +39,20 @@
   <!-- Upload section -->
   <section class="upload-section" id="uploadSection">
     <div class="upload-card">
-      <div class="upload-glow"></div>
-      <h1 class="upload-title">Predict Pavement Condition</h1>
-      <p class="upload-subtitle">Upload your road survey data and our ML model will instantly predict PCI scores and recommend maintenance treatments for every section.</p>
-
-      <div class="drop-zone" id="dropZone">
-        <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" hidden />
-        <div class="drop-icon">
-          <svg viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="31" stroke="url(#dg)" stroke-width="1.5" stroke-dasharray="4 4"/><path d="M32 20v16M24 30l8-10 8 10" stroke="url(#dg)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 44h24" stroke="url(#dg)" stroke-width="2" stroke-linecap="round"/><defs><linearGradient id="dg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse"><stop stop-color="#6366f1"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs></svg>
-        </div>
-        <p class="drop-label">Drop your CSV or Excel file here</p>
-        <p class="drop-hint">or</p>
-        <button class="browse-btn" id="browseBtn">Browse File</button>
-        <p class="drop-formats">Supports <strong>.csv</strong> · <strong>.xlsx</strong> · <strong>.xls</strong></p>
+      <div style="position: absolute; inset: 0; overflow: hidden; border-radius: 24px; pointer-events: none;">
+        <div class="upload-glow"></div>
       </div>
+      <h1 class="upload-title">Predict Pavement Condition via AI</h1>
+      
 
-      <div class="file-info hidden" id="fileInfo">
-        <div class="file-chip">
-          <svg viewBox="0 0 20 20" fill="none"><path d="M4 4h8l4 4v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" stroke="#6366f1" stroke-width="1.5"/><path d="M12 4v4h4" stroke="#6366f1" stroke-width="1.5"/></svg>
-          <span id="fileName">file.csv</span>
-          <span id="fileSize" class="file-size-badge"></span>
-          <button class="remove-file" id="removeFile" title="Remove">✕</button>
-        </div>
-        <button class="predict-btn" id="predictBtn">
-          <span id="predictBtnLabel">Run Prediction</span>
-          <svg class="btn-arrow" viewBox="0 0 20 20" fill="none"><path d="M4 10h12M12 6l4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="search-zone" id="searchZone" style="display: flex; gap: 12px; margin-top: 24px; position: relative;">
+        <input type="text" id="roadCodeInput" class="road-code-input" placeholder="Enter Road Code or District (e.g. Dhubri)" autocomplete="off" style="flex: 1; padding: 18px 24px; border: 1px solid #4ade80; border-radius: 12px; font-size: 1.1rem; background: rgba(255,255,255,0.03); color: #fff; outline: none; transition: border-color 0.2s, background 0.2s; box-shadow: 0 4px 12px rgba(0,0,0,0.1);"/>
+        <button class="predict-btn" id="predictBtn" style="border-radius: 12px; font-size: 1.05rem; padding: 0 32px; white-space: nowrap;">
+          <span id="predictBtnLabel">Search & Predict</span>
+          <svg class="btn-arrow" viewBox="0 0 20 20" fill="none" style="margin-left: 8px;"><path d="M4 10h12M12 6l4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
+        <div id="suggestionsBox" style="position: absolute; top: 100%; left: 0; right: 0; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; margin-top: 8px; z-index: 10; display: none; max-height: 250px; overflow-y: auto; box-shadow: var(--shadow);">
+        </div>
       </div>
 
     </div>
@@ -92,7 +80,7 @@
       <div class="results-actions">
         <button class="action-btn secondary" id="newUploadBtn">
           <svg viewBox="0 0 20 20" fill="none"><path d="M3 10a7 7 0 1 1 14 0A7 7 0 0 1 3 10z" stroke="currentColor" stroke-width="1.5"/><path d="M10 7v3l2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          New Upload
+          New Search
         </button>
         <button class="action-btn primary" id="exportBtn">
           <svg viewBox="0 0 20 20" fill="none"><path d="M10 3v10M6 10l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 17h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -106,11 +94,7 @@
 
     <!-- Charts row -->
     <div class="charts-row">
-      <div class="chart-card">
-        <h3 class="chart-title">Condition Distribution</h3>
-        <div class="donut-wrap" id="donutWrap"></div>
-        <div class="donut-legend" id="donutLegend"></div>
-      </div>
+
       <div class="chart-card chart-card--wide">
         <h3 class="chart-title">Treatment Breakdown</h3>
         <div class="bar-chart-wrap" id="barChartWrap"></div>
@@ -129,10 +113,8 @@
         <h3 class="chart-title" style="margin:0">Section Detail</h3>
         <div class="table-controls">
           <input type="text" class="table-search" id="tableSearch" placeholder="Search sections…" />
-          <select class="table-filter" id="conditionFilter">
-            <option value="">All Conditions</option>
-            <option>Excellent</option><option>Good</option><option>Satisfactory</option>
-            <option>Fair</option><option>Poor</option><option>Very Poor</option><option>Failed</option>
+          <select class="table-filter" id="treatmentFilter">
+            <option value="">All Treatments</option>
           </select>
         </div>
       </div>
