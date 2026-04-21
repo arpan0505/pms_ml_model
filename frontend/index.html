@@ -46,7 +46,7 @@
       
 
       <div class="search-zone" id="searchZone" style="display: flex; gap: 12px; margin-top: 24px; position: relative;">
-        <input type="text" id="roadCodeInput" class="road-code-input" placeholder="Enter Road Code or District (e.g. Dhubri)" autocomplete="off" style="flex: 1; padding: 18px 24px; border: 1px solid #4ade80; border-radius: 12px; font-size: 1.1rem; background: rgba(255,255,255,0.03); color: #fff; outline: none; transition: border-color 0.2s, background 0.2s; box-shadow: 0 4px 12px rgba(0,0,0,0.1);"/>
+        <input type="text" id="roadCodeInput" class="road-code-input" placeholder="Enter Road Code or District " autocomplete="off" style="flex: 1; padding: 18px 24px; border: 1px solid #4ade80; border-radius: 12px; font-size: 1.1rem; background: rgba(255,255,255,0.03); color: #fff; outline: none; transition: border-color 0.2s, background 0.2s; box-shadow: 0 4px 12px rgba(0,0,0,0.1);"/>
         <button class="predict-btn" id="predictBtn" style="border-radius: 12px; font-size: 1.05rem; padding: 0 32px; white-space: nowrap;">
           <span id="predictBtnLabel">Search & Predict</span>
           <svg class="btn-arrow" viewBox="0 0 20 20" fill="none" style="margin-left: 8px;"><path d="M4 10h12M12 6l4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -95,16 +95,25 @@
     <!-- Charts row -->
     <div class="charts-row">
 
-      <div class="chart-card chart-card--wide">
-        <h3 class="chart-title">Treatment Breakdown</h3>
-        <div class="bar-chart-wrap" id="barChartWrap"></div>
-      </div>
-    </div>
+      <div class="charts-left-col">
+        <div class="chart-card chart-card--wide">
+          <h3 class="chart-title">Treatment Breakdown</h3>
+          <div class="bar-chart-wrap" id="barChartWrap"></div>
+        </div>
 
-    <!-- PCI distribution histogram -->
-    <div class="chart-card chart-card--full">
-      <h3 class="chart-title">PCI Score Distribution</h3>
-      <div class="histogram-wrap" id="histogramWrap"></div>
+        <div class="chart-card chart-card--full">
+          <h3 class="chart-title">PCI Score Distribution</h3>
+          <div class="histogram-wrap" id="histogramWrap"></div>
+        </div>
+      </div>
+
+      <div class="chart-card" id="roadDetailsCard">
+        <h3 class="chart-title">Road Details</h3>
+        <div class="road-details-wrap" id="roadDetailsWrap">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+      
     </div>
 
     <!-- Data table -->

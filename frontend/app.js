@@ -88,7 +88,7 @@ roadCodeInput.addEventListener('input', (e) => {
           div.style.cursor = 'pointer';
           div.style.borderBottom = '1px solid var(--border2)';
           div.style.transition = 'background 0.2s';
-          div.style.animationDelay = `${index * 0.06}s`;
+          div.style.animationDelay = `${index * 0.04}s`;
           
           div.innerHTML = `<strong style="color:var(--text);">${item.jrdcn_name}</strong> - 
                            <span style="color:var(--primary2); font-family: monospace;">${item.road_code}</span>
@@ -217,8 +217,9 @@ function renderResults(data) {
   // KPIs
   renderKPIs(summary);
 
-  // Charts
+  // Charts & Details
   renderBarChart(summary.treatment_counts);
+  renderRoadDetails(summary);
   renderHistogram(records);
 
   // Populate treatment filter
@@ -231,6 +232,35 @@ function renderResults(data) {
   filteredRecords = [...allRecords];
   currentPage     = 1;
   renderTable();
+}
+
+// ── Road Details ──────────────────────────────────────────────────────────────
+function renderRoadDetails(summary) {
+  const wrap = document.getElementById('roadDetailsWrap');
+  if (!wrap) return;
+  
+  wrap.innerHTML = `
+    <div class="rd-item">
+      <span class="rd-label">Road Name</span>
+      <span class="rd-val highlight">${summary.road_name || 'Unknown Road'}</span>
+    </div>
+    <div class="rd-item">
+      <span class="rd-label">Road Code</span>
+      <span class="rd-val highlight">${summary.road_code || 'N/A'}</span>
+    </div>
+    <div class="rd-item">
+      <span class="rd-label">Zone / Jurisdiction</span>
+      <span class="rd-val">${summary.jrdcn_name || 'Unknown Zone'}</span>
+    </div>
+    <div class="rd-item">
+      <span class="rd-label">District</span>
+      <span class="rd-val">${summary.district || 'Unknown District'}</span>
+    </div>
+    <div class="rd-item">
+      <span class="rd-label">Category</span>
+      <span class="rd-val">${summary.category || 'Unknown Category'}</span>
+    </div>
+  `;
 }
 
 // ── KPI Cards ─────────────────────────────────────────────────────────────────
@@ -253,9 +283,13 @@ function renderKPIs(summary) {
 }
 
 function kpiCard(label, value, sub, color = '') {
+  let isStr = typeof value === 'string' && isNaN(Number(value));
+  let fs = isStr && value.length > 7 ? 'font-size: 1.3rem; font-family: Inter, sans-serif;' : (isStr ? 'font-family: Inter, sans-serif;' : '');
+  let bgStyle = color ? `background:${color};-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;` : '';
+  
   return `<div class="kpi-card">
     <div class="kpi-label">${label}</div>
-    <div class="kpi-value" style="${color ? 'background:' + color + ';-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;' : ''}">${value}</div>
+    <div class="kpi-value" style="${fs} ${bgStyle}">${value}</div>
     <div class="kpi-sub">${sub}</div>
   </div>`;
 }
@@ -313,9 +347,10 @@ const TABLE_COLS = [
   { key: 'ed_ch',               label: 'End Ch.',     align: 'right' },
   { key: 'predicted_pci',       label: 'Pred. PCI',   align: 'right' },
   { key: 'predicted_treatment', label: 'Treatment',   align: 'left'  },
-  { key: 'cway_width',          label: 'Width',       align: 'left'  },
+  { key: 'cway_width',          label: 'Cway Width',       align: 'left'  },
   { key: 'cway_type',           label: 'CWay Type',   align: 'left'  },
   { key: 'predicted_crack_sealing', label: 'Crack Sealing', align: 'left' },
+  { key: 'predicted_patching',      label: 'Patching',      align: 'left' },
   { key: 'predicted_renewal',       label: 'Renewal/Rehab', align: 'left' },
   { key: 'predicted_overlay',       label: 'Overlay',       align: 'left' },
 ];
