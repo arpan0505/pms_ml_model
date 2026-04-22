@@ -42,16 +42,16 @@
       <div style="position: absolute; inset: 0; overflow: hidden; border-radius: 24px; pointer-events: none;">
         <div class="upload-glow"></div>
       </div>
-      <h1 class="upload-title">Predict Pavement Condition via AI</h1>
+      <h1 class="upload-title">Simplified Maintenance Plan Using AI</h1>
       
 
-      <div class="search-zone" id="searchZone" style="display: flex; gap: 12px; margin-top: 24px; position: relative;">
-        <input type="text" id="roadCodeInput" class="road-code-input" placeholder="Enter Road Code or District " autocomplete="off" style="flex: 1; padding: 18px 24px; border: 1px solid #4ade80; border-radius: 12px; font-size: 1.1rem; background: rgba(255,255,255,0.03); color: #fff; outline: none; transition: border-color 0.2s, background 0.2s; box-shadow: 0 4px 12px rgba(0,0,0,0.1);"/>
-        <button class="predict-btn" id="predictBtn" style="border-radius: 12px; font-size: 1.05rem; padding: 0 32px; white-space: nowrap;">
+      <div class="search-zone" id="searchZone">
+        <input type="text" id="roadCodeInput" class="road-code-input" placeholder="Enter Road Code or District " autocomplete="off" />
+        <button class="predict-btn" id="predictBtn">
           <span id="predictBtnLabel">Search & Predict</span>
           <svg class="btn-arrow" viewBox="0 0 20 20" fill="none" style="margin-left: 8px;"><path d="M4 10h12M12 6l4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <div id="suggestionsBox" style="position: absolute; top: 100%; left: 0; right: 0; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; margin-top: 8px; z-index: 10; display: none; max-height: 250px; overflow-y: auto; box-shadow: var(--shadow);">
+        <div id="suggestionsBox" class="suggestions-box">
         </div>
       </div>
 
